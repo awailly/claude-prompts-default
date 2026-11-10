@@ -1,6 +1,6 @@
 # Claude prompting best practices (all current models)
 
-Techniques that apply to all current Claude models: Claude Fable 5, Claude Mythos 5, Claude Opus 4.8, Claude Opus 4.7, Claude Opus 4.6, Claude Sonnet 5, Claude Sonnet 4.6, and Claude Haiku 4.5.
+Techniques that apply to all current Claude models: Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Mythos 5, Claude Opus 5.5, Claude Opus 5, Claude Opus 4.8, Claude Opus 4.7, Claude Opus 4.6, Claude Sonnet 5.5, Claude Sonnet 5, Claude Sonnet 4.6, Claude Haiku 5.5, and Claude Haiku 4.5.
 
 Source: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices
 Overview: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview
@@ -14,6 +14,12 @@ Have these in place first (per the overview page):
 3. A first draft prompt you want to improve
 
 Not every failing eval is best solved by prompt engineering — sometimes latency/cost is better solved by picking a different model.
+
+## Model-specific guidance
+
+Read your model's own prompting page first, then the techniques below. Anthropic publishes one for Fable 5.2 / Mythos 5.2, Fable 5.1 / Mythos 5.1, Fable 5 / Mythos 5, Opus 5.5, Opus 5, Opus 4.8, Sonnet 5.5, Sonnet 5, and Haiku 5.5. In this repo, see `Fable5.2/`, `Opus5.5/`, `Sonnet5.5/`, and `Haiku5.5/` (and `Fable5/`, `Opus4.8/`, `Sonnet5/` for the previous generation).
+
+Where a technique below names a specific model, treat it as measured on that model and re-check it against your own evals before applying it to another.
 
 ## General principles
 
@@ -62,7 +68,7 @@ To have Claude identify itself correctly:
 `The assistant is Claude, created by Anthropic. The current model is [model name].`
 
 For apps that generate code needing model strings:
-`When an LLM is needed, please default to Claude Opus 4.8 unless the user requests otherwise. The exact model string for Claude Opus 4.8 is claude-opus-4-8.`
+`When an LLM is needed, please default to Claude Opus 5.5 unless the user requests otherwise. The exact model string for Claude Opus 5.5 is claude-opus-5-5.`
 
 ## Output and formatting
 
@@ -73,6 +79,8 @@ Latest models are more direct, grounded, conversational, and less verbose than p
 ```
 After completing a task that involves tool use, provide a quick summary of the work you've done.
 ```
+
+Opus 5 is an exception on verbosity. Its default user-facing responses run longer than prior models', and raising or lowering `effort` does not reliably change visible length, so prompt explicitly for conciseness (Prompting Claude Opus 5 has a sample instruction). Fable 5.1 goes the other way in agentic work and writes fewer user-facing updates between tool calls. Ask it for progress text explicitly, and remove any instruction telling it to keep that text brief. For Fable 5.2, see its prompting page on keeping users informed during long turns.
 
 ### Controlling response format
 
@@ -101,6 +109,8 @@ Your goal is readable, flowing text that guides the reader naturally through ide
 rather than fragmenting information into isolated points.
 </avoid_excessive_markdown_and_bullet_points>
 ```
+
+Fable 5.1 already formats less than earlier models, so on that model a block like this can suppress structure the content needs. Remove it, or replace it with the shorter rule in "Formatting in chat" on Prompting Claude Fable 5.1.
 
 ### LaTeX output
 
@@ -174,22 +184,27 @@ calls.
 
 To reduce: `Execute operations sequentially with brief pauses between each step to ensure stability.`
 
+On Fable 5.1 in long agent loops, send the parallel-calls instruction as a turn-scoped system message after each round of tool results.
+
 ## Thinking and reasoning
 
-- Current models use **adaptive thinking** (`thinking: {type: "adaptive"}`) — Claude decides when and how much to think, calibrated by the `effort` parameter and query complexity. On Fable 5 / Mythos 5, thinking is always on. In internal evals, adaptive thinking reliably outperforms manual extended thinking.
-- `budget_tokens` is deprecated on Opus 4.6 / Sonnet 4.6 and returns a 400 on Opus 4.7+, Sonnet 5, and Fable 5. Control depth with `output_config: {effort: ...}` instead.
+- Current models use **adaptive thinking** (`thinking: {type: "adaptive"}`) — Claude decides when and how much to think, calibrated by the `effort` parameter and query complexity. On Fable 5.2 / Mythos 5.2, Fable 5.1 / Mythos 5.1, Fable 5 / Mythos 5, and Opus 5.5, thinking is always on. On easy queries the model answers directly, except Fable 5.2 / Mythos 5.2, which think before almost every reply at `high` effort and above. In internal evals, adaptive thinking reliably outperforms manual extended thinking.
+- `budget_tokens` is deprecated on Opus 4.6 / Sonnet 4.6 and returns a 400 on Claude 4.7 and later models. Control depth with `output_config: {effort: ...}` instead.
+- Omitting the `thinking` parameter leaves thinking off on Opus 4.6 through 4.8 and Sonnet 4.6. On Opus 5, Sonnet 5.5, Sonnet 5, and Haiku 5.5 thinking is on by default, so a response can begin with `thinking` blocks. Select content blocks by `type` rather than by position, and leave room in `max_tokens` for thinking. Opus 5 and Haiku 5.5 can disable it only at effort `high` or lower, and the lowest setting on Sonnet 5.5 is `between_tools`, accepted at effort `high` or lower.
 - **Prefer general instructions over prescriptive steps** — "think thoroughly" often beats a hand-written step-by-step plan.
-- **Multishot examples work with thinking** — show reasoning patterns in `<thinking>` tags inside few-shot examples.
-- **Ask Claude to self-check:** "Before you finish, verify your answer against [test criteria]."
+- **Multishot examples work with thinking** — worked examples in your prompt shape how Claude approaches similar problems in its own thinking blocks. Present each example as a problem, the method to apply, and the expected answer.
+- **Manual chain-of-thought prompting is a fallback.** When thinking is off, ask Claude to think through the problem before it answers and to put the final answer in `<answer>` tags so you can extract it. On Fable 5.2 / 5.1 / 5, Opus 5.5 / 5, and Sonnet 5.5, rely on thinking instead, at a lower `effort` if cost or latency matters. A prompt that asks those models to write out their reasoning, for example in `<thinking>` tags, might be declined.
+- **Ask Claude to self-check:** "Before you finish, verify your answer against [test criteria]." Opus 5 is the exception. It verifies its own work well without being told to, and verification instructions carried over from prompts tuned for earlier models can cause over-verification, adding tokens and latency. On Opus 5, remove them rather than rewriting them.
 - Guide reflection after tools: `After receiving tool results, carefully reflect on their quality and determine optimal next steps before proceeding.`
 - If the model thinks too often (large/complex system prompts can cause this):
 
 ```
-Extended thinking adds latency and should only be used when it will meaningfully improve
+Thinking adds latency and should only be used when it will meaningfully improve
 answer quality - typically for problems that require multistep reasoning. When in
 doubt, respond directly.
 ```
 
+- On Fable 5.2, lower `effort` instead. In Anthropic's testing, an instruction to answer directly without deliberating didn't stop the model from thinking at `medium` effort and above.
 - To prevent excessive re-deliberation:
 
 ```
@@ -215,7 +230,7 @@ your budget is approaching. Never artificially stop any task early regardless of
 context remaining.
 ```
 
-- For tasks spanning multiple context windows: use a distinct first-window prompt to set up scaffolding (tests, `init.sh`); keep tests in structured form (`tests.json`) and forbid deleting them; prefer a fresh context window over compaction (the models are excellent at rediscovering state from the filesystem) with prescriptive restart instructions ("Review progress.txt, tests.json, and the git logs"); provide verification tools (Playwright MCP, computer use); encourage full use of context:
+- For tasks spanning multiple context windows: use a distinct first-window prompt to set up scaffolding (tests, `init.sh`); keep tests in structured form (`tests.json`) and forbid deleting them; prefer a fresh context window over compaction (the models are excellent at rediscovering state from the filesystem) with prescriptive restart instructions ("Review progress.txt, tests.json, and the git logs"); provide verification tools (computer use tool, browser use tool, or a browser automation MCP server); encourage full use of context:
 
 ```
 This is a very long task, so it may be beneficial to plan out your work clearly. It's
@@ -267,6 +282,8 @@ independent workstreams that don't need to share state. For simple tasks, sequen
 operations, single-file edits, or tasks where you need to maintain context across steps,
 work directly rather than delegating.
 ```
+
+Opus 5 also delegates to subagents more readily than prior models. "Controlling subagent spawning" on Prompting Claude Opus 5 has a sample damping prompt.
 
 ### Prompt chaining
 
@@ -375,6 +392,12 @@ generations. Avoid this: it is critical that you think outside the box!
 </frontend_aesthetics>
 ```
 
+### Medication dosing
+
+If people might ask your application about medicine doses, add the block for the model your application calls to your system prompt, exactly as written. The block has Claude give a child's dose of an over-the-counter medicine from the product's label, not from memory. With web search, Claude checks the label before answering, which adds latency and search costs. Without web search, Claude points the person to the label's dosing chart, a pharmacist, or the child's doctor instead of giving a dose.
+
+The page has a block for each current model except the Mythos models. Copy the one for your model from [Medication dosing](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#medication-dosing), not from this file: the page asks for the block exactly as written, and a copy here could fall behind a later revision.
+
 ## Migration considerations (from earlier generations)
 
 1. Be specific about desired behavior.
@@ -383,3 +406,6 @@ generations. Avoid this: it is critical that you think outside the box!
 4. Update thinking configuration to adaptive + `effort`.
 5. Migrate away from prefilled responses (see table above).
 6. Tune anti-laziness prompting down — 4.6+ models are more proactive and will overtrigger on instructions written for older models.
+7. Pass thinking blocks back unchanged and keep history append-only. Append each assistant turn exactly as the API returned it, thinking blocks included. On Fable 5.2 / Mythos 5.2, Fable 5.1 / Mythos 5.1, Opus 5.5, Sonnet 5.5, and Haiku 5.5, editing earlier messages, rebuilding `system` or `tools`, or summarizing older turns in place between requests invalidates every later thinking block. Move those changes to mid-conversation system messages and server-side context management.
+
+Sonnet 5.5 has its own migration guide. It covers the breaking changes for code written for Sonnet 5 and the steps from Sonnet 4.6 and earlier, including the removal of manual extended thinking (`budget_tokens`).
